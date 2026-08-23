@@ -1,0 +1,9 @@
+# Build artefacts from the local contract-test harness
+a.out
+isprime_cpp
+
+# Editors / OS
+.DS_Store
+*.swp
+.idea/
+.vscode/
