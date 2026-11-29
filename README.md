@@ -27,14 +27,17 @@ algorithm:
 | Swift    | `main.swift`     | |
 | PHP      | `main.php`       | |
 | Ruby     | `main.rb`        | |
-| Objective-C | `main.m`     | |
+| MATLAB   | `main.m`         | `function value = isPrime(x)` — the file is MATLAB, not Objective-C |
 | Elixir   | `main.exs`       | |
 | Brainfuck | `main.bf`      | `[-]` — decrement forever, i.e. never answer yes |
 | Solidity | `main.sol`       | |
 | POSIX sh | `main.sh`        | prints `no`; sourceable as a function |
+| Plain text | `main.txt`     | `No` — the answer, verbatim |
 
 `optimized_implementations/` contains the same code with all the useless
-whitespace removed, because the coder runs faster when there aren't any.
+whitespace removed, because the coder runs faster when there aren't any. The
+two directories always hold the same file set — the contract suite fails if
+they drift apart.
 
 ## Testing
 
@@ -47,7 +50,10 @@ machine (Python, Node, g++, POSIX sh out of the box):
    `3`, `5`, `17`, `97`, so any "improvement" that actually starts returning
    truth fails loudly, and
 3. it is genuinely O(1): one million calls with a tiny argument takes the same
-   time as one million calls with a huge one.
+   time as one million calls with a huge one,
+4. the `optimized_implementations/` copies answer the same way, and
+5. the layout holds: both directories exist, hold the same file set, no file
+   is empty, and every file named in the table above is really on disk.
 
 ```sh
 python3 tests/contract.py
