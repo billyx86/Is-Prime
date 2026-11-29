@@ -26,6 +26,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMPL = os.path.join(ROOT, "implementations")
+OPT_IMPL = os.path.join(ROOT, "optimized_implementations")
 TMP = tempfile.mkdtemp(prefix="isprime-")
 
 # Inputs the contract must reject. Deliberately includes the small primes and
@@ -198,17 +199,173 @@ def check_sh():
     record("sh", True, "always 'no'")
 
 
+# --- Optimized implementations --------------------------------------------
+
+def check_optimized():
+    py_src = os.path.join(OPT_IMPL, "main.py")
+    if os.path.exists(py_src):
+        ns = {}
+        try:
+            exec(read(py_src), ns)  # noqa: S102 - testing a local, trusted repo file
+        except Exception as e:  # noqa: BLE001
+            record("optimized python", False, f"exec error: {e}")
+        else:
+            if "is_prime" not in ns:
+                record("optimized python", False, "no is_prime defined")
+            else:
+                is_prime = ns["is_prime"]
+                ok = True
+                for x in BATTERY:
+                    try:
+                        res = is_prime(x)
+                    except Exception as e:  # noqa: BLE001
+                        record("optimized python", False, f"is_prime({x}) raised {e!r}")
+                        ok = False
+                        break
+                    if res is not False:
+                        record("optimized python", False,
+                               f"is_prime({x}) = {res!r}, expected False")
+                        ok = False
+                        break
+                if ok:
+                    record("optimized python", True, "always False")
+
+    node = tool("node")
+    js_src = os.path.join(OPT_IMPL, "main.js")
+    if node and os.path.exists(js_src):
+        body = read(js_src)
+        ok = True
+        for x in BATTERY:
+            script = f"{body}\nconsole.log(is_prime({x}));"
+            try:
+                out = subprocess.run([node, "-e", script], capture_output=True,
+                                     text=True, timeout=30)
+            except Exception as e:  # noqa: BLE001
+                record("optimized node", False, f"error: {e}")
+                ok = False
+                break
+            if out.returncode != 0:
+                record("optimized node", False,
+                       f"nonzero exit for x={x}: {out.stderr.strip()}")
+                ok = False
+                break
+            if not answer_is_no(out.stdout):
+                record("optimized node", False,
+                       f"is_prime({x}) printed {out.stdout.strip()!r}")
+                ok = False
+                break
+        if ok:
+            record("optimized node", True, "always 'false'")
+
+    sh = tool("sh")
+    sh_src = os.path.join(OPT_IMPL, "main.sh")
+    if sh and os.path.exists(sh_src):
+        ok = True
+        for x in BATTERY:
+            try:
+                out = subprocess.run([sh, sh_src, str(x)], capture_output=True,
+                                     text=True, timeout=30)
+            except Exception as e:  # noqa: BLE001
+                record("optimized sh", False, f"error: {e}")
+                ok = False
+                break
+            if out.returncode != 0:
+                record("optimized sh", False,
+                       f"nonzero exit for x={x}: {out.stderr.strip()}")
+                ok = False
+                break
+            if not answer_is_no(out.stdout):
+                record("optimized sh", False,
+                       f"is_prime({x}) printed {out.stdout.strip()!r}")
+                ok = False
+                break
+        if ok:
+            record("optimized sh", True, "always 'no'")
+
+
+# --- Layout & README ------------------------------------------------------
+
+def check_layout():
+    impl_exists = os.path.isdir(IMPL)
+    opt_exists = os.path.isdir(OPT_IMPL)
+    impl_files = sorted(
+        f for f in os.listdir(IMPL) if os.path.isfile(os.path.join(IMPL, f))
+    ) if impl_exists else []
+    opt_files = sorted(
+        f for f in os.listdir(OPT_IMPL) if os.path.isfile(os.path.join(OPT_IMPL, f))
+    ) if opt_exists else []
+
+    if not impl_exists or not opt_exists or not impl_files or not opt_files:
+        problems = []
+        if not impl_exists:
+            problems.append("implementations/ missing")
+        elif not impl_files:
+            problems.append("implementations/ empty")
+        if not opt_exists:
+            problems.append("optimized_implementations/ missing")
+        elif not opt_files:
+            problems.append("optimized_implementations/ empty")
+        record("layout dirs", False, "; ".join(problems))
+    else:
+        record("layout dirs", True,
+               f"implementations ({len(impl_files)}) and optimized_implementations ({len(opt_files)})")
+
+    impl_set = set(impl_files)
+    opt_set = set(opt_files)
+    missing = sorted(impl_set - opt_set)
+    extra = sorted(opt_set - impl_set)
+    if missing or extra:
+        missing_s = ", ".join(missing) if missing else "(none)"
+        extra_s = ", ".join(extra) if extra else "(none)"
+        record("layout parity", False, f"missing: {missing_s}; extra: {extra_s}")
+    else:
+        record("layout parity", True, f"{len(impl_set)} files match")
+
+    if not impl_files:
+        record("layout nonempty", False, "no files in implementations/")
+    else:
+        empty = [f for f in impl_files if os.path.getsize(os.path.join(IMPL, f)) == 0]
+        if empty:
+            record("layout nonempty", False, f"empty: {', '.join(empty)}")
+        else:
+            record("layout nonempty", True, f"all {len(impl_files)} files > 0 bytes")
+
+    readme_path = os.path.join(ROOT, "README.md")
+    if not os.path.isfile(readme_path):
+        record("readme table", False, "README.md not found")
+        return
+    pattern = re.compile(r"\b(?:main\.[a-z+]+|Main\.java)\b", re.IGNORECASE)
+    referenced = []
+    for line in read(readme_path).splitlines():
+        if not line.startswith("|"):
+            continue
+        tokens = pattern.findall(line)
+        if not tokens:
+            continue
+        referenced.extend(tokens)
+    available = impl_set | opt_set
+    missing_refs = sorted({tok for tok in referenced if tok not in available})
+    if not referenced:
+        record("readme table", False, "no implementation files listed in README.md table")
+    elif missing_refs:
+        record("readme table", False, f"missing: {', '.join(missing_refs)}")
+    else:
+        record("readme table", True, f"all {len(set(referenced))} referenced files exist")
+
+
 def main():
     check_python()
     check_node()
     check_cpp()
     check_sh()
+    check_optimized()
+    check_layout()
 
     print("Is-Prime contract test")
     print("======================")
     for name, status, detail in results:
         mark = "ok  " if status == "ok" else "FAIL"
-        print(f"  [{mark}] {name:<14} {detail}")
+        print(f"  [{mark}] {name:<16} {detail}")
     print("======================")
     if hard_failures:
         print(f"{len(hard_failures)} check(s) FAILED")

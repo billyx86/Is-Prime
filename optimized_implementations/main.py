@@ -1,1 +1,1 @@
-is_prime=lambda:False
+is_prime=lambda x:False
